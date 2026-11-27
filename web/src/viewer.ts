@@ -1,4 +1,5 @@
-import { DOMAIN_SIZE, FluidSimulation, PARTICLE_COUNT, TIME_STEP } from './sim'
+import { DOMAIN_SIZE, MAX_SUBSTEPS, PARTICLE_COUNT, TIME_STEP, type FluidSolver } from './scene'
+import { FluidSimulation } from './sim'
 import './viewer.css'
 
 function requireElement<T extends Element>(selector: string, type: new () => T): T {
@@ -28,8 +29,12 @@ const context = canvasContext()
 const [domainWidth, domainHeight] = DOMAIN_SIZE
 const colors = ['#64d8c8', '#87bfff', '#edcf8b', '#d3defb']
 const dye = new Uint8Array(PARTICLE_COUNT)
-const maxSubsteps = 8
-let simulation: FluidSimulation | undefined
+type Backend =
+  | { name: 'WebGPU'; solver: FluidSolver; device: GPUDevice }
+  | { name: 'CPU'; solver: FluidSolver }
+
+let simulation: FluidSolver | undefined
+let backendName: Backend['name'] = 'WebGPU'
 let positions: Float32Array = new Float32Array(0)
 let playing = false
 let resetting = false
@@ -94,7 +99,7 @@ function showPositions(next: Float32Array, steps: number): void {
   draw()
 }
 
-function reset(solver: FluidSimulation): void {
+function reset(solver: FluidSolver): void {
   const initialPositions = solver.reset()
   for (let i = 0; i < dye.length; i++) {
     const x = initialPositions[i * 2] / domainWidth
@@ -139,10 +144,10 @@ async function frame(now: number): Promise<void> {
   if (!playing) return
 
   if (previousTime !== null) {
-    remainder = Math.min(remainder + (now - previousTime) / 1000, maxSubsteps * TIME_STEP)
+    remainder = Math.min(remainder + (now - previousTime) / 1000, MAX_SUBSTEPS * TIME_STEP)
   }
   previousTime = now
-  const steps = Math.min(maxSubsteps, Math.floor(remainder / TIME_STEP))
+  const steps = Math.min(MAX_SUBSTEPS, Math.floor(remainder / TIME_STEP))
   if (steps > 0) {
     remainder = Math.max(0, remainder - steps * TIME_STEP)
     advancing = true
@@ -170,7 +175,7 @@ function setPlaying(value: boolean): void {
   previousTime = null
   remainder = 0
   playButton.textContent = playing ? 'Pause' : 'Play'
-  status.textContent = playing ? 'Running on WebGPU' : 'Paused'
+  status.textContent = playing ? `Running on ${backendName}` : backendName === 'CPU' ? 'Paused on CPU' : 'Paused'
   schedule()
 }
 
@@ -182,34 +187,45 @@ resetButton.addEventListener('click', () => {
 
 new ResizeObserver(draw).observe(canvas)
 
-async function start(): Promise<void> {
-  const adapter = await navigator.gpu?.requestAdapter()
-  if (!adapter) {
-    throw new Error('WebGPU is unavailable. Open this page in a WebGPU-enabled browser.')
-  }
-  const device = await adapter.requestDevice()
+async function chooseBackend(): Promise<Backend> {
+  let device: GPUDevice | undefined
   try {
-    const solver = await FluidSimulation.create(device)
-    simulation = solver
+    const adapter = await navigator.gpu?.requestAdapter()
+    if (adapter) {
+      device = await adapter.requestDevice()
+      const solver = await FluidSimulation.create(device)
+      return { name: 'WebGPU', solver, device }
+    }
+  } catch {
+    device?.destroy()
+  }
+  const { CpuFluidSimulation } = await import('./cpu-fluid')
+  return { name: 'CPU', solver: new CpuFluidSimulation() }
+}
+
+async function start(): Promise<void> {
+  const backend = await chooseBackend()
+  const { solver } = backend
+  simulation = solver
+  backendName = backend.name
+  if (backend.name === 'WebGPU') {
+    const { device } = backend
     void device.lost.then(() => {
       if (simulation === solver) {
         showError(new Error('The GPU connection was lost. Reload to restart.'))
       }
     })
-    reset(solver)
-    playButton.disabled = false
-    resetButton.disabled = false
-    setPlaying(!window.matchMedia('(prefers-reduced-motion: reduce)').matches)
-    window.addEventListener('pagehide', event => {
-      if (event.persisted) return
-      simulation = undefined
-      solver.destroy()
-      device.destroy()
-    })
-  } catch (error) {
-    device.destroy()
-    throw error
   }
+  reset(solver)
+  playButton.disabled = false
+  resetButton.disabled = false
+  setPlaying(!window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+  window.addEventListener('pagehide', event => {
+    if (event.persisted) return
+    simulation = undefined
+    solver.destroy()
+    if (backend.name === 'WebGPU') backend.device.destroy()
+  })
 }
 
 void start().catch(showError)

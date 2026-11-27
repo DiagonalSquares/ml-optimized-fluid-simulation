@@ -1,16 +1,12 @@
 import { GpuGrid } from './gpu/grid'
 import source from './gpu/fluid.wgsl?raw'
+import {
+  ARTIFICIAL_VISCOSITY, DIFFUSION, DOMAIN_SIZE, initialState, MASS, MAX_SUBSTEPS, PARTICLE_COUNT,
+  REST_DENSITY, SMOOTHING, SOUND_SPEED, TIME_STEP, validateState, VISCOSITY, type FluidSolver,
+} from './scene'
 
-export const DOMAIN_SIZE = Object.freeze([4, 2] as const)
-export const TIME_STEP = 1 / 600
-const SPACING = 0.125
-const COLUMNS = DOMAIN_SIZE[0] / SPACING
-const ROWS = DOMAIN_SIZE[1] / SPACING
-export const PARTICLE_COUNT = COLUMNS * ROWS
+export { DOMAIN_SIZE, PARTICLE_COUNT, TIME_STEP } from './scene'
 
-const REST_DENSITY = 1_000
-const SOUND_SPEED = 20
-const SMOOTHING = 1.5 * SPACING
 const WORKGROUPS = Math.ceil(PARTICLE_COUNT / 128)
 const POSITION_BYTES = PARTICLE_COUNT * 8
 const MOTION_BYTES = PARTICLE_COUNT * 16
@@ -19,24 +15,7 @@ const STAGE_ENTRIES = ['stage_one', 'stage_two', 'stage_three']
 type State = { positions: GPUBuffer; motion: GPUBuffer }
 type Stage = { source: number; output: number; bindGroup: GPUBindGroup }
 
-function initialState(): { positions: Float32Array<ArrayBuffer>; motion: Float32Array<ArrayBuffer> } {
-  const positions = new Float32Array(PARTICLE_COUNT * 2)
-  const motion = new Float32Array(PARTICLE_COUNT * 4)
-  const speed = 0.6
-  for (let id = 0; id < PARTICLE_COUNT; id++) {
-    const x = ((id % COLUMNS) + 0.5) * SPACING
-    const y = (Math.floor(id / COLUMNS) + 0.5) * SPACING
-    positions.set([x, y], id * 2)
-    const angleX = Math.PI * x
-    const angleY = Math.PI * y
-    const pressure = REST_DENSITY * speed ** 2 / 4 * (Math.cos(2 * angleX) + Math.cos(2 * angleY))
-    const density = REST_DENSITY * (1 + 7 * pressure / (REST_DENSITY * SOUND_SPEED ** 2)) ** (1 / 7)
-    motion.set([speed * Math.sin(angleX) * Math.cos(angleY), -speed * Math.cos(angleX) * Math.sin(angleY), density], id * 4)
-  }
-  return { positions, motion }
-}
-
-export class FluidSimulation {
+export class FluidSimulation implements FluidSolver {
   private readonly device: GPUDevice
   private readonly grid: GpuGrid
   private readonly evaluate: GPUComputePipeline
@@ -65,11 +44,12 @@ export class FluidSimulation {
     this.rates = device.createBuffer({ size: MOTION_BYTES, usage: storage })
     this.readback = device.createBuffer({ size: POSITION_BYTES + MOTION_BYTES, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST })
 
-    const uniform = new ArrayBuffer(48)
+    const uniform = new ArrayBuffer(64)
     new Float32Array(uniform, 0, 2).set(DOMAIN_SIZE)
     new Uint32Array(uniform, 8, 2).set(grid.dimensions)
-    new Float32Array(uniform, 16, 7).set([2 * SMOOTHING, REST_DENSITY * SPACING ** 2, SMOOTHING, SOUND_SPEED, 0.02, 0.1, TIME_STEP])
+    new Float32Array(uniform, 16, 7).set([2 * SMOOTHING, MASS, SMOOTHING, SOUND_SPEED, VISCOSITY, DIFFUSION, TIME_STEP])
     new Uint32Array(uniform, 44, 1)[0] = PARTICLE_COUNT
+    new Float32Array(uniform, 48, 2).set([REST_DENSITY, ARTIFICIAL_VISCOSITY])
     this.parameters = device.createBuffer({ size: uniform.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
     device.queue.writeBuffer(this.parameters, 0, uniform)
 
@@ -124,8 +104,8 @@ export class FluidSimulation {
 
   async advance(substeps: number): Promise<Float32Array> {
     this.requireIdle()
-    if (!Number.isInteger(substeps) || substeps < 1 || substeps > 8) {
-      throw new RangeError('Choose between one and eight substeps')
+    if (!Number.isInteger(substeps) || substeps < 1 || substeps > MAX_SUBSTEPS) {
+      throw new RangeError(`Choose between one and ${MAX_SUBSTEPS} substeps`)
     }
     this.advancing = true
     try {
@@ -153,11 +133,7 @@ export class FluidSimulation {
         const state = this.readback.getMappedRange()
         const positions = new Float32Array(state, 0, PARTICLE_COUNT * 2)
         const motion = new Float32Array(state, POSITION_BYTES, PARTICLE_COUNT * 4)
-        if (!positions.every((value, index) => value >= 0 && value <= DOMAIN_SIZE[index % 2])
-          || !motion.every((value, index) => Number.isFinite(value)
-            && (index % 4 !== 2 || Math.abs(value / REST_DENSITY - 1) <= 0.02))) {
-          throw new Error('The fluid moved outside its numerical limits.')
-        }
+        validateState(positions, motion)
         this.front = front
         return positions.slice()
       } finally {

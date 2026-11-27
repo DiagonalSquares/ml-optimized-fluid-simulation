@@ -7,7 +7,7 @@ A Rust project for simulating two-dimensional fluid flow and testing ways to spe
 - **WCSPH reference solver.** Uses physical units, a Wendland C2 kernel, a Tait equation of state, and laminar viscosity. Supports rectangular domains with periodic axes or fixed no-slip walls.
 - **Optimized CPU solver.** Use `simulation_project::optimized::Simulation` for the same WCSPH model with sorted cell keys and local neighbor lookup. Tests compare both solvers bit for bit. [NVIDIA uniform-grid method](https://developer.download.nvidia.com/assets/cuda/files/particles.pdf)
 - **WebGPU grid.** The browser module builds sorted cell keys and cell ranges with WGSL compute passes. It takes a GPU position buffer and keeps the results on the device for later compute or rendering passes. [Shader](web/src/gpu/grid.wgsl)
-- **Live browser viewer.** Watch 512 particles move in a periodic vortex. WebGPU computes the motion, and Canvas 2D draws the particles. The viewer has play, pause, reset, and a simulation clock. [Viewer entry point](web/index.html)
+- **Live browser viewer.** Watch 512 particles move in a periodic vortex. Canvas 2D draws particles computed by WebGPU or the CPU fallback. The viewer has play, pause, reset, and a simulation clock. [Viewer entry point](web/index.html)
 - **Adaptive integration and diagnostics.** Uses three-stage Runge-Kutta integration with adaptive timesteps and rollback on failure. Reports mass, momentum, kinetic energy, density range, and maximum Mach number.
 - **Free-surface controls.** Exposes artificial viscosity, density diffusion, and a clamp for negative gauge pressure for experimental runs.
 - **Desktop channel demo.** Displays laminar flow between stationary walls with periodic horizontal boundaries. Resizing changes the view.
@@ -45,7 +45,7 @@ Solver equations, detailed results, research sources, and archived verification 
 
 ## Watch the simulation
 
-Open the root page at the local URL printed by Vite. Use a WebGPU-capable browser on localhost or HTTPS. The viewer starts paused if your browser requests reduced motion.
+Open the root page at the local URL printed by Vite. The viewer uses WebGPU when the browser provides an adapter and switches to the CPU when WebGPU is unavailable. WebGPU requires localhost or HTTPS. The viewer starts paused if your browser requests reduced motion.
 
 The production build is in `web/dist/`. The development server also has [grid checks](web/tests/grid.html) at `/tests/grid.html` and [fluid checks](web/tests/fluid.html) at `/tests/fluid.html`.
 

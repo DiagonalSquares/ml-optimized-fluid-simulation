@@ -9,10 +9,10 @@ struct FluidParameters {
     diffusion: f32,
     dt: f32,
     particle_count: u32,
+    rest_density: f32,
+    artificial_viscosity: f32,
 }
 
-const rest_density = 1000.0;
-const artificial_viscosity = 0.03;
 const pi = 3.141592653589793;
 
 @group(0) @binding(0) var<uniform> fluid: FluidParameters;
@@ -31,9 +31,9 @@ fn cube(x: f32) -> f32 {
 }
 
 fn pressure_term(density: f32) -> f32 {
-    let ratio = density / rest_density;
+    let ratio = density / fluid.rest_density;
     let ratio_cubed = cube(ratio);
-    let pressure = rest_density * fluid.sound_speed * fluid.sound_speed / 7.0
+    let pressure = fluid.rest_density * fluid.sound_speed * fluid.sound_speed / 7.0
         * (ratio_cubed * ratio_cubed * ratio - 1.0);
     return pressure / (density * density);
 }
@@ -85,8 +85,8 @@ fn evaluate(@builtin(global_invocation_id) index: vec3u) {
                 var acoustic_pressure = 0.0;
                 if approach < 0.0 {
                     let sound = 0.5 * fluid.sound_speed
-                        * (cube(density / rest_density) + cube(other_density / rest_density));
-                    acoustic_pressure = -artificial_viscosity * sound * fluid.h * approach
+                        * (cube(density / fluid.rest_density) + cube(other_density / fluid.rest_density));
+                    acoustic_pressure = -fluid.artificial_viscosity * sound * fluid.h * approach
                         / (denominator * 0.5 * density_sum);
                 }
 
