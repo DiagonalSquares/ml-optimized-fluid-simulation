@@ -1,8 +1,7 @@
-//this file has a bunch of function and whatnot for testing purposes
-use std::time::Instant;
-use crate::types::*;
-use crate::sph::*;
+use super::sph::{approximate_value, example_function};
+use crate::types::ParticleData;
 use image::{ImageBuffer, Rgba};
+use std::time::Instant;
 
 #[allow(dead_code)]
 pub fn visualize_density<G: piston_window::Graphics>(
@@ -11,14 +10,7 @@ pub fn visualize_density<G: piston_window::Graphics>(
     c: piston_window::Context,
     g: &mut G,
 ) {
-    draw_circle_border(
-        [position[0], position[1]],
-        radius,
-        2.0,
-        [1.0, 0.0, 0.0, 1.0],
-        c,
-        g,
-    );
+    draw_circle_border(position, radius, 2.0, [1.0, 0.0, 0.0, 1.0], c, g);
 }
 
 #[allow(dead_code)]
@@ -30,7 +22,6 @@ pub fn draw_circle_border<G: piston_window::Graphics>(
     c: piston_window::Context,
     g: &mut G,
 ) {
-    // Draw circle border by drawing line segments around the circumference
     let segments = 64;
     let angle_step = std::f64::consts::PI * 2.0 / segments as f64;
 
@@ -51,12 +42,6 @@ pub fn draw_circle_border<G: piston_window::Graphics>(
 pub fn draw_function(buffer: &mut ImageBuffer<Rgba<u8>, Vec<u8>>) {
     let (w, h) = buffer.dimensions();
 
-    // white background
-    for p in buffer.pixels_mut() {
-        *p = Rgba([255, 255, 255, 255]);
-    }
-
-    // y = sin(x)
     for x in 0..w {
         for y in 0..h {
             let shade = (example_function(x as f64, y as f64) * 255.0) as u8;
@@ -65,21 +50,27 @@ pub fn draw_function(buffer: &mut ImageBuffer<Rgba<u8>, Vec<u8>>) {
     }
 }
 
-pub fn draw_approximation(buffer: &mut ImageBuffer<Rgba<u8>, Vec<u8>>, particle_data: &ParticleData, radius: f64) {
-    println!("Drawing approximation with {} positions and radius {}", particle_data.positions.len(), radius);
+pub fn draw_approximation(
+    buffer: &mut ImageBuffer<Rgba<u8>, Vec<u8>>,
+    particle_data: &ParticleData,
+    radius: f64,
+) {
+    println!(
+        "Drawing approximation with {} positions and radius {}",
+        particle_data.positions.len(),
+        radius
+    );
     let start = Instant::now();
     let (w, h) = buffer.dimensions();
 
-    // white background
     for p in buffer.pixels_mut() {
         *p = Rgba([255, 255, 255, 255]);
     }
 
-    // y = sin(x)
     for x in 0..w {
         for y in 0..h {
             let point = [x as f64, y as f64];
-            let shade = (approximate_value(&point, &particle_data, radius) * 255.0) as u8;
+            let shade = (approximate_value(&point, particle_data, radius) * 255.0) as u8;
             buffer.put_pixel(x, y, Rgba([shade, shade, shade, 255]));
         }
     }
@@ -89,11 +80,14 @@ pub fn draw_approximation(buffer: &mut ImageBuffer<Rgba<u8>, Vec<u8>>, particle_
 }
 
 #[allow(dead_code)]
-pub fn render_particles_from_function(particle_data: &ParticleData, size: f64, c: piston_window::Context, g: &mut impl piston_window::Graphics) {
-    for position in &particle_data.positions {
-        let x = position[0];
-        let y = position[1];
-        let shade = example_function(x as f64, y as f64) as f32 ;
+pub fn render_particles_from_function(
+    particle_data: &ParticleData,
+    size: f64,
+    c: piston_window::Context,
+    g: &mut impl piston_window::Graphics,
+) {
+    for &[x, y] in &particle_data.positions {
+        let shade = example_function(x, y) as f32;
         let rectangle = piston_window::rectangle::square(x - size, y - size, size * 2.0);
         piston_window::ellipse([shade, shade, shade, 1.0], rectangle, c.transform, g);
     }

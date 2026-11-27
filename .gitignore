@@ -1,3 +1,4 @@
 /target
 web/node_modules
 .claude/
+/.codex/project-notes/

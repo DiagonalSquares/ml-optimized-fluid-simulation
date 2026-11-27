@@ -1,6 +1,6 @@
 mod support;
 
-use simulation_project as current;
+use simulation_project::legacy as current;
 use support::*;
 
 #[test]

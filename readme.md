@@ -1,48 +1,38 @@
-# 2D Fluid Simulation
-A simple 2-dimensional fluid simulation written in rust
+# 2D fluid simulation
 
-## Optimization checks
+A Rust project for simulating two-dimensional fluid flow and testing ways to speed it up. The native app runs a deterministic all-pairs weakly compressible smoothed particle hydrodynamics (WCSPH) solver.
 
-Run the headless regression suite from the repository root:
+## Features
 
-```sh
-RAYON_NUM_THREADS=4 cargo test --locked --no-default-features --test accuracy
-```
+- **WCSPH reference solver.** Uses physical units, a Wendland C2 kernel, a Tait equation of state, and laminar viscosity. Supports rectangular domains with periodic axes or fixed no-slip walls.
+- **Optimized CPU solver.** Use `simulation_project::optimized::Simulation` for the same WCSPH model with sorted cell keys and local neighbor lookup. Tests compare both solvers bit for bit. [NVIDIA uniform-grid method](https://developer.download.nvidia.com/assets/cuda/files/particles.pdf)
+- **Adaptive integration and diagnostics.** Uses three-stage Runge-Kutta integration with adaptive timesteps and rollback on failure. Reports mass, momentum, kinetic energy, density range, and maximum Mach number.
+- **Free-surface controls.** Exposes artificial viscosity, density diffusion, and a clamp for negative gauge pressure for experimental runs.
+- **Desktop channel demo.** Displays laminar flow between stationary walls with periodic horizontal boundaries. Resizing changes the view.
+- **Legacy SPH tools.** Retains the pixel-based solver, density visualization helpers, and compatibility imports. The [spatial grid visualizer](tools/grid_viz.html) shows sorted cell keys, start indexes, and neighboring cells in a browser.
 
-Add `-- --nocapture` to see final maximum absolute error and RMSE for positions,
-predicted positions, velocities, and density. Tests compare kernels, density,
-pressure forces, and every step of 100-step rollouts against the frozen numerical
-code from commit `ebc37f67c2fd971dd615778728e9d52d3365c2a5` in
-`rust/tests/support/original/`. That copy only shares the production state type;
-it must not call production numerical helpers or be updated alongside optimizations.
-Empty, isolated, coincident, clustered, moving, wall/outside-wall, non-square-count,
-zero-neighbor-density, non-unit-mass, and kernel-cutoff cases are included.
+## Current progress and next steps
 
-Each scalar must be finite and satisfy
-`abs(current - original) <= 1e-9 + 1e-8 * abs(original)`.
-This is a strict behavior-preservation gate for conventional optimizations.
-Intentional changes to physics or approximate ML corrections need separately
-justified tolerances and physical benchmarks; passing this suite does not prove
-the original solver physically accurate.
+The reference solver passes analytic shear-wave and channel-flow checks, conservation checks, and rollback tests. The CPU grid solver matches the reference in the parity tests. The coarse free-surface dam release still exceeds the density limit. The web directory contains a Vite scaffold. [Project file map](tools/project-file-map.svg)
 
-Run the release performance benchmark with the same thread count:
+1. Port cell-key generation, sorting, and cell ranges to the GPU. Verify numerical parity before using that backend for simulation.
+2. Validate a free-surface case against independent data before using it for machine learning.
 
-```sh
-RAYON_NUM_THREADS=4 cargo bench --locked --no-default-features --bench simulation
-```
+## Commands
 
-The benchmark checks accuracy first, warms both implementations, alternates their
-measurement order, and uses identical deterministic states at 64, 300, and 1024
-particles in spread and clustered layouts. Each row reports nine samples of five
-steps: median/min/max time per step, particle updates per second, allocation calls
-per step, total requested allocation bytes per step, and the original/current
-median runtime ratio (above 1 means the current code is faster).
+Run these commands from the repository root with Rust and Cargo installed. On Linux, the desktop app needs an X11 or XWayland session.
 
-Input construction is outside timing and allocation measurement. Allocations are
-counted in a separate untimed run across all Rayon threads; reallocation counts
-as one call and its full requested size. Requested bytes are allocation traffic,
-not peak live memory or process RSS. Timing includes a disabled allocator-counter
-check, so treat very small timing differences cautiously. Thread-pool startup and
-rendering are excluded. No timing threshold fails a test: repeat on the same idle
-machine, toolchain, and thread count to judge performance regressions. No speedup
-is expected until the production implementation changes.
+| Task | Command |
+| --- | --- |
+| Run the desktop demo | `cargo run --locked --release` |
+| Run all tests | `cargo test --locked --release` |
+| Run the headless test suite | `cargo test --locked --release --no-default-features` |
+| Print physical verification results | `cargo test --locked --release --no-default-features --test physical_accuracy -- --nocapture` |
+| Check optimized WCSPH parity | `cargo test --locked --release --no-default-features --test optimized_accuracy` |
+| Compare WCSPH runtime and allocations | `cargo bench --locked --no-default-features --bench wcsph` |
+| Count WCSPH interaction candidates | `cargo test --locked --release --no-default-features --lib candidate_work_matches_geometry_across_workloads -- --nocapture` |
+| Run the legacy regression suite | `RAYON_NUM_THREADS=4 cargo test --locked --release --no-default-features --test accuracy` |
+| Benchmark the legacy solver | `RAYON_NUM_THREADS=4 cargo bench --locked --no-default-features --bench simulation` |
+| Open the grid visualizer on Linux | `xdg-open tools/grid_viz.html` |
+
+Solver equations, detailed results, research sources, and archived verification are in the local `.codex/project-notes/README.md`.

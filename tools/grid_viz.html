@@ -97,9 +97,6 @@ let particlePositions = [];
 let grid = null;
 let startIndexElements = [];
 
-// --- Mirror of optimization.rs: Grid struct and functions ---
-// Field names match the Rust struct: cell_size, grid_size, particle_indexes, keys, start_indexes
-
 function createGrid(windowSize, cellSize, positions) {
   const gridColumnCount = Math.ceil(windowSize[0] / cellSize);
   const gridRowCount = Math.ceil(windowSize[1] / cellSize);
@@ -151,8 +148,6 @@ function sortKeys(grid) {
   }
 }
 
-// --- State management ---
-
 function generateRandomParticlePositions() {
   particlePositions = [];
   for (let index = 0; index < PARTICLE_COUNT; index++) {
@@ -170,8 +165,6 @@ function rebuildGrid() {
   updateAllPanelLists();
 }
 
-// --- Color helpers ---
-
 function getColorForCellKey(cellKey) {
   return CELL_PALETTE[cellKey % CELL_PALETTE.length];
 }
@@ -186,28 +179,12 @@ function getCellCoordinatesFromKey(cellKey, gridColumnCount) {
   return [column, row];
 }
 
-// --- Side panel list updates ---
+function buildSortedListHtml(label, values) {
+  let listHtml = `<div class="row header"><span>index</span><span>${label}</span></div>`;
 
-function buildParticleIndexesListHtml() {
-  let listHtml = '<div class="row header"><span>index</span><span>particle</span></div>';
-
-  for (let sortedIndex = 0; sortedIndex < grid.particle_indexes.length; sortedIndex++) {
-    const particleIndex = grid.particle_indexes[sortedIndex];
-    const cellKey = grid.keys[sortedIndex];
-    const color = getColorForCellKey(cellKey);
-    listHtml += `<div class="row"><span style="color:#888">${sortedIndex}</span><span style="color:${color}">${particleIndex}</span></div>`;
-  }
-
-  return listHtml;
-}
-
-function buildCellKeysListHtml() {
-  let listHtml = '<div class="row header"><span>index</span><span>key</span></div>';
-
-  for (let sortedIndex = 0; sortedIndex < grid.keys.length; sortedIndex++) {
-    const cellKey = grid.keys[sortedIndex];
-    const color = getColorForCellKey(cellKey);
-    listHtml += `<div class="row"><span style="color:#888">${sortedIndex}</span><span style="color:${color}">${cellKey}</span></div>`;
+  for (let sortedIndex = 0; sortedIndex < values.length; sortedIndex++) {
+    const color = getColorForCellKey(grid.keys[sortedIndex]);
+    listHtml += `<div class="row"><span style="color:#888">${sortedIndex}</span><span style="color:${color}">${values[sortedIndex]}</span></div>`;
   }
 
   return listHtml;
@@ -230,18 +207,14 @@ function buildStartIndexesListHtml() {
 }
 
 function updateAllPanelLists() {
-  document.getElementById('particleIndexesList').innerHTML = buildParticleIndexesListHtml();
-  document.getElementById('cellKeysList').innerHTML = buildCellKeysListHtml();
+  document.getElementById('particleIndexesList').innerHTML = buildSortedListHtml('particle', grid.particle_indexes);
+  document.getElementById('cellKeysList').innerHTML = buildSortedListHtml('key', grid.keys);
   document.getElementById('startIndexesList').innerHTML = buildStartIndexesListHtml();
   startIndexElements = Array.from(document.querySelectorAll('#startIndexesList .start-index-cell'));
 }
 
-// --- Canvas drawing ---
-
-function drawNeighborHighlight(gridColumnCount, gridRowCount) {
-  if (hoveredCellKey === null) return;
-
-  const [hoveredColumn, hoveredRow] = getCellCoordinatesFromKey(hoveredCellKey, gridColumnCount);
+function drawNeighborHighlight(hoveredCell, gridColumnCount, gridRowCount) {
+  const [hoveredColumn, hoveredRow] = hoveredCell;
 
   for (let rowOffset = -1; rowOffset <= 1; rowOffset++) {
     for (let columnOffset = -1; columnOffset <= 1; columnOffset++) {
@@ -299,18 +272,15 @@ function drawCellLabels(gridColumnCount, gridRowCount) {
   }
 }
 
-function drawParticle(particleIndex, gridColumnCount, gridRowCount) {
+function drawParticle(particleIndex, hoveredCell, gridColumnCount, gridRowCount) {
   const [positionX, positionY] = particlePositions[particleIndex];
   const cellColumn = Math.min(Math.floor(positionX / cellSize), gridColumnCount - 1);
   const cellRow = Math.min(Math.floor(positionY / cellSize), gridRowCount - 1);
   const cellKey = cellRow * gridColumnCount + cellColumn;
   const color = getColorForCellKey(cellKey);
 
-  let isHighlighted = false;
-  if (hoveredCellKey !== null) {
-    const [hoveredColumn, hoveredRow] = getCellCoordinatesFromKey(hoveredCellKey, gridColumnCount);
-    isHighlighted = isWithinNeighborRange(cellColumn, cellRow, hoveredColumn, hoveredRow);
-  }
+  const isHighlighted = hoveredCell !== null
+    && isWithinNeighborRange(cellColumn, cellRow, ...hoveredCell);
 
   canvasContext.beginPath();
   canvasContext.arc(positionX, positionY, densityRadius, 0, Math.PI * 2);
@@ -339,27 +309,21 @@ function drawParticle(particleIndex, gridColumnCount, gridRowCount) {
   );
 }
 
-function drawHoveredCellBorder(gridColumnCount) {
-  if (hoveredCellKey === null) return;
-
-  const [hoveredColumn, hoveredRow] = getCellCoordinatesFromKey(hoveredCellKey, gridColumnCount);
+function drawHoveredCellBorder([hoveredColumn, hoveredRow]) {
   canvasContext.strokeStyle = '#e94560';
   canvasContext.lineWidth = 2;
   canvasContext.strokeRect(hoveredColumn * cellSize, hoveredRow * cellSize, cellSize, cellSize);
 }
 
-function updateStartIndexPanelHighlights(gridColumnCount) {
+function updateStartIndexPanelHighlights(hoveredCell, gridColumnCount) {
   for (const element of startIndexElements) {
-    const cellKey = +element.dataset.key;
-
-    if (hoveredCellKey === null) {
+    if (hoveredCell === null) {
       element.classList.remove('highlighted');
       continue;
     }
 
-    const [hoveredColumn, hoveredRow] = getCellCoordinatesFromKey(hoveredCellKey, gridColumnCount);
-    const [cellColumn, cellRow] = getCellCoordinatesFromKey(cellKey, gridColumnCount);
-    const isNeighbor = isWithinNeighborRange(cellColumn, cellRow, hoveredColumn, hoveredRow);
+    const [cellColumn, cellRow] = getCellCoordinatesFromKey(+element.dataset.key, gridColumnCount);
+    const isNeighbor = isWithinNeighborRange(cellColumn, cellRow, ...hoveredCell);
 
     element.classList.toggle('highlighted', isNeighbor);
   }
@@ -369,21 +333,23 @@ function draw() {
   canvasContext.clearRect(0, 0, canvasWidth, canvasHeight);
   const [gridColumnCount, gridRowCount] = grid.grid_size;
 
-  drawNeighborHighlight(gridColumnCount, gridRowCount);
+  const hoveredCell = hoveredCellKey === null
+    ? null
+    : getCellCoordinatesFromKey(hoveredCellKey, gridColumnCount);
+
+  if (hoveredCell !== null) drawNeighborHighlight(hoveredCell, gridColumnCount, gridRowCount);
   drawGridLines(gridColumnCount, gridRowCount);
   drawCellLabels(gridColumnCount, gridRowCount);
 
   for (let particleIndex = 0; particleIndex < particlePositions.length; particleIndex++) {
-    drawParticle(particleIndex, gridColumnCount, gridRowCount);
+    drawParticle(particleIndex, hoveredCell, gridColumnCount, gridRowCount);
   }
 
-  drawHoveredCellBorder(gridColumnCount);
-  updateStartIndexPanelHighlights(gridColumnCount);
+  if (hoveredCell !== null) drawHoveredCellBorder(hoveredCell);
+  updateStartIndexPanelHighlights(hoveredCell, gridColumnCount);
 
   requestAnimationFrame(draw);
 }
-
-// --- Event handlers ---
 
 gridCanvas.addEventListener('mousemove', event => {
   const canvasBounds = gridCanvas.getBoundingClientRect();
@@ -407,8 +373,6 @@ document.getElementById('radiusSlider').addEventListener('input', event => {
   document.getElementById('radiusVal').textContent = densityRadius;
   rebuildGrid();
 });
-
-// --- Initialize ---
 
 generateRandomParticlePositions();
 draw();

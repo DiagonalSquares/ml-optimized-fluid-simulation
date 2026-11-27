@@ -1,21 +1,9 @@
-use wasm_bindgen::prelude::*;
-
+//! Physical reference solver, shared particle data, and the historical visual prototype.
+pub mod legacy;
+pub mod optimized;
 pub mod types;
-pub mod sph;
-pub mod physics;
-pub mod simulation;
-pub mod optimization;
-pub mod api;
+pub mod wcsph;
 
-#[cfg(feature = "native")]
-pub mod visualization;
-
-pub use crate::types::*;
-pub use crate::sph::*;
-pub use crate::physics::*;
-pub use crate::simulation::*;
-pub use crate::optimization::*;
-pub use api::*;
-
-#[cfg(feature = "native")]
-pub use crate::visualization::*;
+pub use types::ParticleData;
+// Preserve the original public paths for callers outside this repository.
+pub use legacy::*;

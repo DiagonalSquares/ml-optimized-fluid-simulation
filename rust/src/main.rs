@@ -1,71 +1,88 @@
-use piston_window::{Texture, TextureSettings, ResizeEvent, Window};
-use image::{ImageBuffer, Rgba};
-use simulation_project::*;
+use piston_window::{EventLoop, UpdateEvent, Window};
+use simulation_project::wcsph::{Domain, Parameters, Simulation};
 
-const PARTICLE_COUNT: usize = 300;
-// Density radius as a fraction of window width for DPI-independent behavior
-const DENSITY_RADIUS_FRACTION: f64 = 1.0 / 12.0;
-
-fn main() {
-    let initial_size = [1200.0, 800.0];
-
-    let mut window: piston_window::PistonWindow =
-        piston_window::WindowSettings::new("Simulation", initial_size)
-            .exit_on_esc(true)
-            .build()
-            .unwrap();
-
-    // Use the actual logical window size reported by the OS (accounts for DPI)
-    let piston_window::Size { width, height } = window.size();
-    let mut window_size = [width, height];
-    let mut density_radius = window_size[0] * DENSITY_RADIUS_FRACTION;
-
-    let mut particles = ParticleData {
-        mass: 1.0,
-        positions: vec![[0.0, 0.0]; PARTICLE_COUNT],
-        predicted_positions: vec![[0.0, 0.0]; PARTICLE_COUNT],
-        velocities: vec![[0.0, 0.0]; PARTICLE_COUNT],
-        densities: vec![0.0; PARTICLE_COUNT],
+fn channel_reference() -> Result<Simulation, String> {
+    let mut parameters = Parameters::water(0.04);
+    parameters.viscosity = 0.01;
+    parameters.gravity = [0.02, 0.0];
+    parameters.artificial_viscosity = 0.0;
+    parameters.density_diffusion = 0.0;
+    parameters.free_surface = false;
+    let domain = Domain {
+        size: [1.2, 0.8],
+        periodic: [true, false],
     };
-    set_positions(&mut particles.positions, window_size, false);
-
-    let mut buffer: ImageBuffer<Rgba<u8>, Vec<u8>> = ImageBuffer::new(window_size[0] as u32, window_size[1] as u32);
-
-    let mut texture_context = window.create_texture_context();
-    let texture = Texture::from_image(
-        &mut texture_context,
-        &buffer,
-        &TextureSettings::new(),
-    ).unwrap();
-
-    while let Some(event) = window.next() {
-        // Handle resize and DPI scale factor changes
-        if let Some(args) = event.resize_args() {
-            window_size = [args.window_size[0], args.window_size[1]];
-            density_radius = window_size[0] * DENSITY_RADIUS_FRACTION;
-        }
-
-        simulation_step(&mut particles, density_radius, window_size);
-
-        window.draw_2d(&event, |c, g, _device| {
-            piston_window::clear([0.1, 0.1, 0.3, 1.0], g);
-            render_particles(&particles, window_size[0] * 0.004, c, g);
-        });
+    let positions = (0..600)
+        .map(|i| {
+            [
+                ((i % 30) as f64 + 0.5) * parameters.spacing,
+                ((i / 30) as f64 + 0.5) * parameters.spacing,
+            ]
+        })
+        .collect();
+    let mut simulation = Simulation::new(parameters, domain, positions)?;
+    for (position, velocity) in simulation
+        .particles
+        .positions
+        .iter()
+        .zip(&mut simulation.particles.velocities)
+    {
+        velocity[0] = parameters.gravity[0] / (2.0 * parameters.viscosity)
+            * position[1]
+            * (domain.size[1] - position[1]);
     }
+    Ok(simulation)
 }
 
-fn render_particles<G: piston_window::Graphics>(
-    particle_data: &ParticleData,
-    particle_size: f64,
-    c: piston_window::Context,
-    g: &mut G,
-) {
-    let size = particle_size;
-    for position in &particle_data.positions {
-        let x = position[0];
-        let y = position[1];
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut simulation = channel_reference().map_err(std::io::Error::other)?;
+    let parameters = simulation.parameters();
+    let domain = simulation.domain();
+    let mut window: piston_window::PistonWindow =
+        piston_window::WindowSettings::new("WCSPH reference — laminar channel", [1200, 800])
+            .exit_on_esc(true)
+            .build()?;
+    window.set_ups(60);
+    window.set_max_fps(60);
 
-        let rectangle = piston_window::rectangle::square(x - size, y - size, size * 2.0);
-        piston_window::ellipse([1.0, 1.0, 1.0, 1.0], rectangle, c.transform, g);
+    while let Some(event) = window.next() {
+        if let Some(update) = event.update_args() {
+            simulation
+                .advance(update.dt)
+                .map_err(std::io::Error::other)?;
+        }
+        // Resize affects only the camera; it never changes the physical domain or kernel.
+        let size = window.size();
+        let scale = (size.width / domain.size[0]).min(size.height / domain.size[1]);
+        let radius = parameters.spacing * scale * 0.3;
+        window.draw_2d(&event, |context, graphics, _| {
+            piston_window::clear([0.08, 0.10, 0.14, 1.0], graphics);
+            for position in &simulation.particles.positions {
+                let rectangle = [
+                    position[0] * scale - radius,
+                    size.height - position[1] * scale - radius,
+                    2.0 * radius,
+                    2.0 * radius,
+                ];
+                piston_window::ellipse(
+                    [0.25, 0.65, 0.95, 1.0],
+                    rectangle,
+                    context.transform,
+                    graphics,
+                );
+            }
+        });
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn native_channel_setup_advances_without_a_window() {
+        let mut simulation = super::channel_reference().unwrap();
+        simulation.advance(0.1).unwrap();
+        assert!((simulation.time() - 0.1).abs() < 1e-12);
+        assert_eq!(simulation.particles.positions.len(), 600);
     }
 }

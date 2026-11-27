@@ -15,6 +15,10 @@ required-features = ["native"]
 name = "simulation"
 harness = false
 
+[[bench]]
+name = "wcsph"
+harness = false
+
 [features]
 default = ["native"]
 native = ["piston", "piston2d-graphics", "pistoncore-glutin_window", "piston2d-opengl_graphics", "piston_window", "image"]

@@ -27,18 +27,19 @@ pub fn create_grid(window_size: [f64; 2], cell_size: f64, particles: &ParticleDa
 }
 
 pub fn create_cell_key(grid: &mut Grid, particles: &ParticleData) {
-    for particle_index in 0..particles.predicted_positions.len() {
-        let position = particles.predicted_positions[particle_index];
-        let cell_x = (position[0] / grid.cell_size as f64).min((grid.column_count - 1) as f64) as usize;
-        let cell_y = (position[1] / grid.cell_size as f64).min((grid.row_count - 1) as f64) as usize;
+    for (particle_index, &[x, y]) in particles.predicted_positions.iter().enumerate() {
+        let cell_x = (x / grid.cell_size).min((grid.column_count - 1) as f64) as usize;
+        let cell_y = (y / grid.cell_size).min((grid.row_count - 1) as f64) as usize;
         grid.keys[particle_index] = cell_y * grid.column_count + cell_x;
     }
 }
 
 pub fn sort_keys(grid: &mut Grid) {
-    let mut particle_key_pairs: Vec<(usize, usize)> = grid.particle_indexes.iter()
-        .zip(grid.keys.iter())
-        .map(|(&particle_index, &cell_key)| (particle_index, cell_key))
+    let mut particle_key_pairs: Vec<(usize, usize)> = grid
+        .particle_indexes
+        .iter()
+        .copied()
+        .zip(grid.keys.iter().copied())
         .collect();
 
     particle_key_pairs.sort_by_key(|&(_, cell_key)| cell_key);
@@ -48,14 +49,9 @@ pub fn sort_keys(grid: &mut Grid) {
         grid.keys[sorted_index] = cell_key;
     }
 
-    build_start_indexes(grid);
-}
-
-fn build_start_indexes(grid: &mut Grid) {
     grid.start_indexes.fill(usize::MAX);
 
-    for sorted_index in 0..grid.keys.len() {
-        let cell_key = grid.keys[sorted_index];
+    for (sorted_index, &cell_key) in grid.keys.iter().enumerate() {
         let is_first_occurrence = sorted_index == 0 || grid.keys[sorted_index - 1] != cell_key;
         if is_first_occurrence {
             grid.start_indexes[cell_key] = sorted_index;

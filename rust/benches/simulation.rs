@@ -1,55 +1,13 @@
+#[path = "support/allocations.rs"]
+mod allocator;
 #[path = "../tests/support/mod.rs"]
 mod support;
 
-use simulation_project::{ParticleData, simulation_step};
-use std::alloc::{GlobalAlloc, Layout, System};
+use simulation_project::{ParticleData, legacy::simulation_step};
 use std::hint::black_box;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::time::Instant;
 use support::*;
 
-struct CountingAllocator;
-static COUNTING: AtomicBool = AtomicBool::new(false);
-static ALLOCATIONS: AtomicUsize = AtomicUsize::new(0);
-static ALLOCATED_BYTES: AtomicUsize = AtomicUsize::new(0);
-
-fn record_allocation(bytes: usize) {
-    if COUNTING.load(Relaxed) {
-        ALLOCATIONS.fetch_add(1, Relaxed);
-        ALLOCATED_BYTES.fetch_add(bytes, Relaxed);
-    }
-}
-
-// Forward all operations unchanged; counters include Rayon worker allocations.
-unsafe impl GlobalAlloc for CountingAllocator {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        let pointer = unsafe { System.alloc(layout) };
-        if !pointer.is_null() {
-            record_allocation(layout.size());
-        }
-        pointer
-    }
-    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        let pointer = unsafe { System.alloc_zeroed(layout) };
-        if !pointer.is_null() {
-            record_allocation(layout.size());
-        }
-        pointer
-    }
-    unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
-        unsafe { System.dealloc(pointer, layout) };
-    }
-    unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, size: usize) -> *mut u8 {
-        let result = unsafe { System.realloc(pointer, layout, size) };
-        if !result.is_null() {
-            record_allocation(size);
-        }
-        result
-    }
-}
-
-#[global_allocator]
-static ALLOCATOR: CountingAllocator = CountingAllocator;
 const STEPS: usize = 5;
 const SAMPLES: usize = 9;
 type Step = fn(&mut ParticleData, f64, [f64; 2]);
@@ -68,27 +26,6 @@ fn measure(step: Step, seed: &ParticleData) -> f64 {
     let start = Instant::now();
     run(step, &mut data);
     start.elapsed().as_secs_f64() / STEPS as f64
-}
-
-fn allocations(step: Step, seed: &ParticleData) -> (usize, usize) {
-    let mut data = copy(seed);
-    ALLOCATIONS.store(0, Relaxed);
-    ALLOCATED_BYTES.store(0, Relaxed);
-    COUNTING.store(true, Relaxed);
-    run(step, &mut data);
-    COUNTING.store(false, Relaxed);
-    (ALLOCATIONS.load(Relaxed), ALLOCATED_BYTES.load(Relaxed))
-}
-
-fn check_allocator() {
-    ALLOCATIONS.store(0, Relaxed);
-    ALLOCATED_BYTES.store(0, Relaxed);
-    COUNTING.store(true, Relaxed);
-    let data = black_box(vec![0_u8; 128]);
-    COUNTING.store(false, Relaxed);
-    assert!(ALLOCATIONS.load(Relaxed) >= 1);
-    assert!(ALLOCATED_BYTES.load(Relaxed) >= 128);
-    drop(data);
 }
 
 fn benchmark(count: usize, clustered: bool) {
@@ -123,7 +60,8 @@ fn benchmark(count: usize, clustered: bool) {
         ),
         ("current", current_times, simulation_step as Step),
     ] {
-        let (allocs, bytes) = allocations(step, &seed);
+        let mut data = copy(&seed);
+        let ((), [allocs, bytes]) = allocator::measure(|| run(step, &mut data));
         let median = times[SAMPLES / 2];
         println!(
             "{count},{},{name},{:.3},{:.3},{:.3},{:.0},{:.1},{:.1},{speedup:.3}",
@@ -139,7 +77,7 @@ fn benchmark(count: usize, clustered: bool) {
 }
 
 fn main() {
-    check_allocator();
+    allocator::check();
     eprintln!(
         "threads={}, samples={SAMPLES}, steps/sample={STEPS}; release={}",
         rayon::current_num_threads(),

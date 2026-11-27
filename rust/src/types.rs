@@ -1,4 +1,5 @@
 #[repr(C)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ParticleData {
     pub mass: f64,
     pub positions: Vec<[f64; 2]>,

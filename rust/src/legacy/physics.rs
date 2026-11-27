@@ -1,7 +1,7 @@
 use rayon::prelude::*;
 
-use crate::types::*;
-use crate::sph::*;
+use super::sph::smoothing_kernel_derivative;
+use crate::types::ParticleData;
 
 const FRICTION: f64 = 0.99;
 #[allow(dead_code)]
@@ -47,85 +47,96 @@ pub fn apply_friction(velocities: &mut Vec<[f64; 2]>) {
 }
 
 pub fn resolve_collisions(particle_data: &mut ParticleData, window_size: [f64; 2]) {
-    for index in 0..particle_data.positions.len() {
-        let position = &particle_data.positions[index];
+    for (index, &[x, y]) in particle_data.positions.iter().enumerate() {
         let velocity = &mut particle_data.velocities[index];
 
-        if position[0] <= 0.0 || position[0] >= window_size[0] {
+        if x <= 0.0 || x >= window_size[0] {
             velocity[0] = -velocity[0];
         }
-        if position[1] <= 0.0 || position[1] >= window_size[1] {
+        if y <= 0.0 || y >= window_size[1] {
             velocity[1] = -velocity[1];
         }
     }
 }
 
 pub fn update_positions(particle_data: &mut ParticleData) {
-    for index in 0..particle_data.positions.len() {
-        particle_data.positions[index][0] += particle_data.velocities[index][0];
-        particle_data.positions[index][1] += particle_data.velocities[index][1];
+    for (index, position) in particle_data.positions.iter_mut().enumerate() {
+        let [vx, vy] = particle_data.velocities[index];
+        position[0] += vx;
+        position[1] += vy;
     }
 }
 
-pub fn calculate_pressure_force(particle_data: &ParticleData, index: usize, smoothing_radius: f64) -> [f64; 2] {
+pub fn calculate_pressure_force(
+    particle_data: &ParticleData,
+    index: usize,
+    smoothing_radius: f64,
+) -> [f64; 2] {
     let mut net_force = [0.0, 0.0];
-    let reference_position = particle_data.positions[index];
+    let [reference_x, reference_y] = particle_data.positions[index];
 
-    for i in 0..particle_data.positions.len() {
-        if i == index { continue; }
+    for (i, &[x, y]) in particle_data.positions.iter().enumerate() {
+        if i == index {
+            continue;
+        }
 
-        let distance = ((reference_position[0] - particle_data.positions[i][0]).powf(2.0) +
-                             (reference_position[1] - particle_data.positions[i][1]).powf(2.0)).sqrt();
+        let dx = reference_x - x;
+        let dx_squared = dx.powf(2.0);
+        let dy = reference_y - y;
+        let distance = (dx_squared + dy.powf(2.0)).sqrt();
 
-        if distance == 0.0 { continue; }
+        if distance == 0.0 {
+            continue;
+        }
 
-        let direction: [f64; 2] = [
-           (reference_position[0] - particle_data.positions[i][0]) / distance,
-           (reference_position[1] - particle_data.positions[i][1]) / distance,
-        ];
+        let direction = [dx / distance, dy / distance];
 
         let slope = smoothing_kernel_derivative(smoothing_radius, distance);
         let density = particle_data.densities[i];
 
-        if density == 0.0 { continue; }
+        if density == 0.0 {
+            continue;
+        }
 
         let shared_pressure = calculate_shared_pressure(particle_data.densities[index], density);
         net_force[0] += -shared_pressure * direction[0] * slope * particle_data.mass / density;
         net_force[1] += -shared_pressure * direction[1] * slope * particle_data.mass / density;
     }
 
-    return net_force;
+    net_force
 }
 
 pub fn apply_pressure_forces(particle_data: &mut ParticleData, smoothing_radius: f64) {
-    let pressure_forces: Vec<[f64; 2]> = (0..particle_data.positions.len())
+    let pressure_forces: Vec<_> = (0..particle_data.positions.len())
         .into_par_iter()
-        .map(|i| calculate_pressure_force(&particle_data, i, smoothing_radius))
+        .map(|i| calculate_pressure_force(particle_data, i, smoothing_radius))
         .collect();
 
-        for i in 0..particle_data.velocities.len() {
-            if particle_data.densities[i] > 0.0 {
-                particle_data.velocities[i][0] += pressure_forces[i][0] / particle_data.densities[i] / particle_data.mass;
-                particle_data.velocities[i][1] += pressure_forces[i][1] / particle_data.densities[i] / particle_data.mass;
-            }
+    for (i, velocity) in particle_data.velocities.iter_mut().enumerate() {
+        let density = particle_data.densities[i];
+        if density > 0.0 {
+            let [force_x, force_y] = pressure_forces[i];
+            velocity[0] += force_x / density / particle_data.mass;
+            velocity[1] += force_y / density / particle_data.mass;
         }
+    }
 }
 
 pub fn calculate_shared_pressure(density_a: f64, density_b: f64) -> f64 {
     let pressure_a = convert_density_to_pressure(density_a);
     let pressure_b = convert_density_to_pressure(density_b);
-    return (pressure_a + pressure_b) / 2.0;
+    (pressure_a + pressure_b) / 2.0
 }
 
 pub fn convert_density_to_pressure(density: f64) -> f64 {
     let density_error = density - TARGET_DENSITY;
-    let pressure = density_error * PRESSURE_MULTIPLIER;
-    return pressure;
+    density_error * PRESSURE_MULTIPLIER
 }
 
-pub fn predict_positions(particle_data: &mut ParticleData){
-    for index in 0..particle_data.positions.len() {
-        particle_data.predicted_positions[index][0] = particle_data.positions[index][0] + particle_data.velocities[index][0];
-        particle_data.predicted_positions[index][1] = particle_data.positions[index][1] + particle_data.velocities[index][1];
+pub fn predict_positions(particle_data: &mut ParticleData) {
+    for (index, &[x, y]) in particle_data.positions.iter().enumerate() {
+        let [vx, vy] = particle_data.velocities[index];
+        particle_data.predicted_positions[index][0] = x + vx;
+        particle_data.predicted_positions[index][1] = y + vy;
     }
 }
