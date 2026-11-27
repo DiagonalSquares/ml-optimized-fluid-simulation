@@ -1,0 +1,68 @@
+import { FluidSimulation, PARTICLE_COUNT, TIME_STEP } from '../src/sim'
+
+const rustReferenceAtHalfSecond = [
+  [0, 0.13192165562471198, 0.03227383167730071],
+  [7, 0.9677261683226983, 0.13192165562470964],
+  [15, 1.8680783443752935, 0.032273831677300385],
+  [72, 1.053499691381836, 0.5449494047923118],
+  [300, 1.7380854039660787, 1.268727752724975],
+  [511, 3.868078344375287, 1.9677261683226992],
+]
+
+async function verify(output: HTMLElement): Promise<void> {
+  const adapter = await navigator.gpu?.requestAdapter()
+  if (!adapter) {
+    output.dataset.status = 'unsupported'
+    output.textContent = 'No WebGPU adapter is available.'
+    return
+  }
+  const device = await adapter.requestDevice()
+  const errors: string[] = []
+  device.addEventListener('uncapturederror', event => errors.push(event.error.message))
+  try {
+    const simulation = await FluidSimulation.create(device)
+    try {
+      const initial = simulation.reset()
+      const first = await simulation.advance(1)
+      if (first.length !== PARTICLE_COUNT * 2 || first[0] <= initial[0] || first[1] >= initial[1]) {
+        throw new Error('The first fluid step did not move the lower-left particle as expected.')
+      }
+      let positions = first
+      for (let step = 1; step < 300;) {
+        const count = Math.min(8, 300 - step)
+        positions = await simulation.advance(count)
+        step += count
+      }
+      const maxError = Math.max(...rustReferenceAtHalfSecond.map(([id, x, y]) =>
+        Math.hypot(positions[2 * id] - x, positions[2 * id + 1] - y),
+      ))
+      if (maxError > 0.001) {
+        throw new Error(`Maximum position error after ${300 * TIME_STEP} s was ${maxError} m.`)
+      }
+      simulation.reset()
+      const replay = await simulation.advance(1)
+      if (first.some((value, index) => !Object.is(replay[index], value))) {
+        throw new Error('Reset did not reproduce the first step.')
+      }
+      await device.queue.onSubmittedWorkDone()
+      if (errors.length > 0) {
+        throw new Error(errors.join('\n'))
+      }
+      output.dataset.status = 'passed'
+      output.textContent = `Fluid advance, Rust reference comparison, and reset passed. Maximum sampled error ${maxError.toExponential(3)} m. Adapter ${adapter.info.vendor} ${adapter.info.architecture}.`
+    } finally {
+      simulation.destroy()
+    }
+  } finally {
+    device.destroy()
+  }
+}
+
+const output = document.getElementById('result')
+if (!output) {
+  throw new Error('Missing test result element')
+}
+verify(output).catch(error => {
+  output.dataset.status = 'failed'
+  output.textContent = error instanceof Error ? error.message : String(error)
+})

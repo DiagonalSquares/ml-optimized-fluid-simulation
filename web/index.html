@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fluid simulation</title>
+</head>
+<body>
+  <main class="viewer">
+    <header>
+      <h1>Fluid simulation</h1>
+      <p>Watch a periodic vortex. Particles leaving one edge reappear on the opposite side.</p>
+    </header>
+
+    <div class="viewport">
+      <canvas id="fluid-canvas" role="img" aria-label="Live particle positions in a periodic fluid vortex"></canvas>
+    </div>
+
+    <div class="controls">
+      <div class="actions">
+        <button id="toggle-playback" type="button" disabled>Play</button>
+        <button id="reset" type="button" disabled>Reset</button>
+      </div>
+      <div class="clock">
+        <label for="simulation-time">Simulated time</label>
+        <output id="simulation-time" aria-live="off">0.00 s</output>
+      </div>
+    </div>
+    <p id="simulation-status" role="status">Starting WebGPU…</p>
+  </main>
+  <script type="module" src="/src/viewer.ts"></script>
+</body>
+</html>

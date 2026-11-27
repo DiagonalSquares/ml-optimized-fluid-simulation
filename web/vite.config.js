@@ -1,12 +1,13 @@
 import { defineConfig } from 'vite'
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   publicDir: false,
-  build: {
+  build: mode === 'grid' ? {
+    emptyOutDir: false,
     lib: {
       entry: 'src/main.ts',
       formats: ['es'],
       fileName: 'fluid-grid',
     },
-  },
-})
+  } : {},
+}))
