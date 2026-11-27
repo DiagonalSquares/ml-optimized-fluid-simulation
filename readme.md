@@ -6,6 +6,7 @@ A Rust project for simulating two-dimensional fluid flow and testing ways to spe
 
 - **WCSPH reference solver.** Uses physical units, a Wendland C2 kernel, a Tait equation of state, and laminar viscosity. Supports rectangular domains with periodic axes or fixed no-slip walls.
 - **Optimized CPU solver.** Use `simulation_project::optimized::Simulation` for the same WCSPH model with sorted cell keys and local neighbor lookup. Tests compare both solvers bit for bit. [NVIDIA uniform-grid method](https://developer.download.nvidia.com/assets/cuda/files/particles.pdf)
+- **WebGPU grid.** The browser module builds sorted cell keys and cell ranges with WGSL compute passes. It takes a GPU position buffer and keeps the results on the device for later compute or rendering passes. [Shader](web/src/gpu/grid.wgsl)
 - **Adaptive integration and diagnostics.** Uses three-stage Runge-Kutta integration with adaptive timesteps and rollback on failure. Reports mass, momentum, kinetic energy, density range, and maximum Mach number.
 - **Free-surface controls.** Exposes artificial viscosity, density diffusion, and a clamp for negative gauge pressure for experimental runs.
 - **Desktop channel demo.** Displays laminar flow between stationary walls with periodic horizontal boundaries. Resizing changes the view.
@@ -13,9 +14,9 @@ A Rust project for simulating two-dimensional fluid flow and testing ways to spe
 
 ## Current progress and next steps
 
-The reference solver passes analytic shear-wave and channel-flow checks, conservation checks, and rollback tests. The CPU grid solver matches the reference in the parity tests. The coarse free-surface dam release still exceeds the density limit. The web directory contains a Vite scaffold. [Project file map](tools/project-file-map.svg)
+The reference solver passes analytic shear-wave and channel-flow checks, conservation checks, and rollback tests. The CPU grid solver matches the reference in the parity tests. The browser grid passes neighbor-search checks on WebGPU. The coarse free-surface dam release still exceeds the density limit. [Project file map](tools/project-file-map.svg)
 
-1. Port cell-key generation, sorting, and cell ranges to the GPU. Verify numerical parity before using that backend for simulation.
+1. Connect the GPU grid to a browser solver and validate the floating-point results against the Rust reference.
 2. Validate a free-surface case against independent data before using it for machine learning.
 
 ## Commands
@@ -31,8 +32,17 @@ Run these commands from the repository root with Rust and Cargo installed. On Li
 | Check optimized WCSPH parity | `cargo test --locked --release --no-default-features --test optimized_accuracy` |
 | Compare WCSPH runtime and allocations | `cargo bench --locked --no-default-features --bench wcsph` |
 | Count WCSPH interaction candidates | `cargo test --locked --release --no-default-features --lib candidate_work_matches_geometry_across_workloads -- --nocapture` |
+| Install the web dependencies | `npm ci --prefix web` |
+| Build the browser module | `npm run build --prefix web` |
+| Serve the WebGPU verification page | `npm run dev --prefix web` |
 | Run the legacy regression suite | `RAYON_NUM_THREADS=4 cargo test --locked --release --no-default-features --test accuracy` |
 | Benchmark the legacy solver | `RAYON_NUM_THREADS=4 cargo bench --locked --no-default-features --bench simulation` |
 | Open the grid visualizer on Linux | `xdg-open tools/grid_viz.html` |
 
 Solver equations, detailed results, research sources, and archived verification are in the local `.codex/project-notes/README.md`.
+
+## Use the browser grid
+
+Use `GpuGrid.create(device, { size, periodic, radius, particleCount })` with a WebGPU device. Pass a storage buffer of packed `vec2<f32>` positions to `grid.encode(encoder, positions)`. Read `sortedPairs` and `cellRanges` from subsequent GPU passes. The ranges use exclusive end indexes, and each cell takes eight bytes. Reuse the grid for a fixed particle count and call `grid.destroy()` when done.
+
+The build produces `web/dist/fluid-grid.js`. To run the checks, open `/tests/grid.html` on the URL printed by Vite. Use a WebGPU-capable browser on localhost or HTTPS. [Browser test source](web/tests/grid.test.ts)
