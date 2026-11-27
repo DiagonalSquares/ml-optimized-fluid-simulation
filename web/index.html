@@ -9,10 +9,15 @@
   <main class="viewer">
     <header>
       <h1>Fluid simulation</h1>
-      <p>Watch a periodic vortex. Particles leaving one edge reappear on the opposite side.</p>
+      <p id="scenario-description"></p>
     </header>
 
-    <div class="viewport">
+    <div class="scenario-picker">
+      <label for="scenario">Scenario</label>
+      <select id="scenario"></select>
+    </div>
+
+    <div id="fluid-viewport" class="viewport">
       <canvas id="fluid-canvas" role="img" aria-label="Live particle positions in a periodic fluid vortex"></canvas>
     </div>
 

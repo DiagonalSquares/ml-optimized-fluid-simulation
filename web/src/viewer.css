@@ -28,8 +28,17 @@ p {
   margin: 0;
 }
 
+.scenario-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.8rem;
+  margin-top: 1rem;
+  font-weight: 600;
+}
+
 .viewport {
-  aspect-ratio: 2 / 1;
+  aspect-ratio: var(--scene-ratio, 2);
   margin-top: 1.25rem;
   border: 1px solid #254348;
   border-radius: 0.5rem;
@@ -57,7 +66,12 @@ canvas {
   gap: 0.5rem;
 }
 
-button {
+select {
+  max-width: 100%;
+}
+
+button,
+select {
   min-width: 5rem;
   min-height: 2.75rem;
   padding: 0.5rem 0.9rem;
@@ -81,7 +95,8 @@ button:disabled {
   cursor: default;
 }
 
-button:focus-visible {
+button:focus-visible,
+select:focus-visible {
   outline: 3px solid #168b88;
   outline-offset: 3px;
 }
